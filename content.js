@@ -1,52 +1,57 @@
 (() => {
-  if (document.getElementById('wordle-solver-overlay')) return;
-  const host = document.createElement('div');
-  host.id = 'wordle-solver-overlay';
-  Object.assign(host.style, {position:'fixed', right:'12px', bottom:'12px', zIndex:'2147483647'});
-  const shadow = host.attachShadow({mode:'open'});
-  shadow.innerHTML = `<style>
-    :host { all: initial; font-family: system-ui, sans-serif; }
-    * { box-sizing: border-box; }
-    .panel { width: min(300px, calc(100vw - 24px)); color: #202924; background: #f6f5f0; border-radius: 12px; box-shadow: 0 4px 24px #0004; overflow: hidden; }
-    button { width: 100%; padding: 12px 15px; background: #365e41; color: white; border: 0; font: bold 14px system-ui, sans-serif; text-align: left; cursor: pointer; }
-    button span { float: right; }
-    .body { padding: 15px; }
-    .label { color: #728077; font-size: 10px; font-weight: bold; letter-spacing: 1px; }
-    .best { color: #365e41; font-size: 25px; font-weight: 800; letter-spacing: 3px; margin: 5px 0; }
-    p { color: #69766d; font-size: 12px; line-height: 1.4; margin: 8px 0 0; }
-    .alternatives { color: #405448; font-size: 11px; font-weight: bold; margin-top: 8px; }
-  </style><div class="panel"><button type="button" aria-expanded="true">Wordle Solver <span>−</span></button><div class="body"><div class="label">BEST GUESS</div><div class="best">—</div><p class="status">Loading local dictionary…</p><div class="alternatives"></div></div></div>`;
-  document.documentElement.append(host);
-  const button=shadow.querySelector('button'), body=shadow.querySelector('.body'), status=shadow.querySelector('.status'), best=shadow.querySelector('.best'), alternatives=shadow.querySelector('.alternatives');
-  button.addEventListener('click',()=>{body.hidden=!body.hidden;button.setAttribute('aria-expanded',String(!body.hidden));button.querySelector('span').textContent=body.hidden?'+':'−';});
-  let answers=[], guesses=[], last='', generation=0;
+  const existing=document.getElementById('wordle-solver-overlay');
+  if(existing){existing.dispatchEvent(new Event('wordle-solver-show'));return;}
+  const host=document.createElement('div');host.id='wordle-solver-overlay';
+  for(const [property,value] of Object.entries({all:'initial',display:'block',position:'fixed',right:'12px',bottom:'12px',left:'auto',top:'auto',width:'min(310px, calc(100vw - 24px))',height:'auto',visibility:'visible',opacity:'1','z-index':'2147483647','pointer-events':'auto'}))host.style.setProperty(property,value,'important');
+  const shadow=host.attachShadow({mode:'open'});
+  shadow.innerHTML=`<style>
+    :host{all:initial;font-family:system-ui,sans-serif}*{box-sizing:border-box}.panel{width:min(310px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;color:#202924;background:#f6f5f0;border-radius:12px;box-shadow:0 4px 24px #0005}header{display:flex;background:#365e41;color:white;align-items:center}header strong{flex:1;padding:12px 14px;font-size:14px}button{font-family:inherit;cursor:pointer}header button{background:transparent;border:0;color:white;padding:10px;font-size:18px}.body{padding:14px}.modes{display:flex;gap:5px;margin-bottom:12px}.modes button,.solve,.clear{border:0;border-radius:6px;padding:8px;background:#e2e9df;color:#365e41;font-weight:bold}.modes .active,.solve{background:#365e41;color:white}.label{color:#728077;font-size:10px;font-weight:bold;letter-spacing:1px}.best{color:#365e41;font-size:25px;font-weight:800;letter-spacing:3px;margin:5px 0}p{color:#69766d;font-size:12px;line-height:1.4;margin:8px 0}.alternatives{color:#405448;font-size:11px;font-weight:bold}.grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin-bottom:10px}.tile{display:flex;align-items:center;justify-content:center;position:relative;min-width:0;height:38px;border-radius:4px;background:#858e86;color:white;font-size:17px;font-weight:bold}.tile[data-empty="true"]{background:#fff;color:#56675a;border:1px solid #d8ddd5}.tile[data-state="1"]{background:#d0ad56}.tile[data-state="2"]{background:#6e9b70}.tile input{width:100%;min-width:0;height:100%;border:0;background:transparent;color:white;text-align:center;text-transform:uppercase;font-size:17px;font-weight:bold;outline:0}.tile button{position:absolute;right:0;bottom:0;background:transparent;color:white;border:0;font-size:10px;padding:0 2px}.solve{width:100%;margin-bottom:8px}.clear{width:100%;margin-bottom:12px}.option{display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:12px}[hidden]{display:none!important}
+  </style><div class="panel"><header><strong>Wordle Solver</strong><button class="collapse" title="Collapse" aria-label="Collapse">−</button><button class="close" title="Close" aria-label="Close">×</button></header><div class="body"><div class="modes"><button class="auto">Read Wordle</button><button class="manual">Manual input</button></div><label class="option"><input class="singular" type="checkbox"> Singular-only guesses</label><section class="auto-area"><div class="grid read-grid" aria-label="Read Wordle board"></div></section><section class="manual-area" hidden><p>Type guesses, then click each dot to cycle gray, yellow and green.</p><div class="grid manual-grid"></div><button class="solve">Find best guess</button><button class="clear">Clear board</button></section><div class="label">BEST GUESS</div><div class="best">—</div><p class="status">Loading local dictionary…</p><div class="alternatives"></div></div></div>`;
+  // Constructed stylesheets remain usable on pages that disallow inline styles.
+  try{const style=shadow.querySelector('style');const sheet=new CSSStyleSheet();sheet.replaceSync(style.textContent);shadow.adoptedStyleSheets=[sheet];style.remove();}catch(error){/* Keep the style element as a fallback. */}
+  (document.body||document.documentElement).append(host);
+  const q=s=>shadow.querySelector(s),body=q('.body'),status=q('.status'),best=q('.best'),alternatives=q('.alternatives'),grid=q('.manual-grid'),readGrid=q('.read-grid');
+  const wordleToday=location.hostname==='wordle.today'||location.hostname.endsWith('.wordle.today');
+  let mode=(location.hostname==='www.nytimes.com'&&location.pathname.startsWith('/games/wordle'))||(wordleToday&&location.pathname.startsWith('/unlimited'))?'auto':'manual';
+  let answers=[],guesses=[],allowedGuesses=[],last='',generation=0,disposed=false,timer;const manual=[];
+  const observer=new MutationObserver(()=>{clearTimeout(timer);timer=setTimeout(refresh,300);});
+  const interval=setInterval(refresh,2000);
+  q('.close').onclick=()=>{disposed=true;generation++;observer.disconnect();clearInterval(interval);clearTimeout(timer);host.remove();};
+  q('.collapse').onclick=()=>{body.hidden=!body.hidden;q('.collapse').textContent=body.hidden?'+':'−';};
+  host.addEventListener('wordle-solver-show',()=>{body.hidden=false;q('.collapse').textContent='−';});
+  for(let i=0;i<30;i++){const tile=document.createElement('div');tile.className='tile';tile.dataset.state='0';const input=document.createElement('input');input.maxLength=1;input.setAttribute('aria-label',`Row ${Math.floor(i/5)+1} letter ${i%5+1}`);const dot=document.createElement('button');dot.textContent='●';dot.title='Change color';dot.setAttribute('aria-label',`Change color for row ${Math.floor(i/5)+1} letter ${i%5+1}`);tile.append(input,dot);grid.append(tile);manual.push({input,tile});input.oninput=()=>{input.value=input.value.replace(/[^a-z]/gi,'').slice(-1).toUpperCase();if(input.value&&i<29)manual[i+1].input.focus();};input.onkeydown=e=>{e.stopPropagation();if(e.key==='Backspace'&&!input.value&&i>0){e.preventDefault();manual[i-1].input.value='';manual[i-1].input.focus();}};input.onkeyup=e=>e.stopPropagation();dot.onclick=()=>{tile.dataset.state=String((Number(tile.dataset.state)+1)%3);};const readTile=document.createElement('div');readTile.className='tile';readTile.dataset.empty='true';readGrid.append(readTile);}
+  q('.clear').onclick=()=>{manual.forEach(({input,tile})=>{input.value='';tile.dataset.state='0';});generation++;best.textContent='—';alternatives.textContent='';status.textContent='Board cleared.';manual[0].input.focus();};
+  function setMode(next){mode=next;generation++;last='';q('.auto').classList.toggle('active',mode==='auto');q('.manual').classList.toggle('active',mode==='manual');q('.auto-area').hidden=mode!=='auto';q('.manual-area').hidden=mode!=='manual';best.textContent='—';alternatives.textContent='';if(mode==='auto')refresh();else status.textContent='Enter completed rows and choose Find best guess.';}
+  q('.auto').onclick=()=>setMode('auto');q('.manual').onclick=()=>setMode('manual');
   function readBoard(){
     const roots=[document];
     for(let i=0;i<roots.length;i++)for(const el of roots[i].querySelectorAll('*'))if(el!==host&&el.shadowRoot)roots.push(el.shadowRoot);
+    function readCells(elements){return elements.map(el=>{const inner=el.shadowRoot||el, nested=inner.querySelector('[data-state], [evaluation]');const state=(el.getAttribute('data-state')||el.getAttribute('evaluation')||nested?.getAttribute('data-state')||nested?.getAttribute('evaluation')||(el.classList.contains('green')?'correct':el.classList.contains('yellow')?'present':el.classList.contains('gray')?'absent':'')).toLowerCase();const letter=(el.getAttribute('data-letter')||el.getAttribute('letter')||el.textContent||inner.textContent||'').trim().charAt(0).toLowerCase();return {letter,state:({absent:0,present:1,correct:2})[state]};});}
+    function completeRows(groups){const rows=[];for(const group of groups.slice(0,6)){if(group.length!==5)break;const cells=readCells(group);if(!cells.every(c=>/^[a-z]$/.test(c.letter)&&c.state!==undefined))break;rows.push({word:cells.map(c=>c.letter).join(''),pattern:cells.map(c=>c.state).join('')});}return rows;}
     for(const root of roots){
-      let tiles=[...root.querySelectorAll('[data-testid="tile"]')];
-      if(tiles.length<5)tiles=[...root.querySelectorAll('[class*="Row-module_row"] [data-state], game-row game-tile')];
-      if(tiles.length<5)continue;
-      const rows=[];
-      for(let i=0;i+4<tiles.length&&i<30;i+=5){
-        const cells=tiles.slice(i,i+5).map(el=>{const inner=el.shadowRoot||el;const state=(el.getAttribute('data-state')||el.getAttribute('evaluation')||inner.querySelector('[data-state]')?.getAttribute('data-state')||'').toLowerCase();const letter=(el.getAttribute('data-letter')||el.getAttribute('letter')||el.textContent||inner.textContent||'').trim().charAt(0).toLowerCase();return {letter,state:({absent:0,present:1,correct:2})[state]};});
-        if(!cells.every(x=>/^[a-z]$/.test(x.letter)&&x.state!==undefined))break;
-        rows.push({word:cells.map(c=>c.letter).join(''),pattern:cells.map(c=>c.state).join('')});
-      }
-      return rows;
+      // Prefer explicit game rows so instructional/example tiles are not mixed in.
+      const rowElements=[...root.querySelectorAll('game-row, [role="group"][aria-label^="Row"], [class*="Row-module_row"], #board .row[data-row]')];
+      if(rowElements.length>=6){const groups=rowElements.slice(0,6).map(row=>{const scope=row.shadowRoot||row;const tiles=[...scope.querySelectorAll('game-tile, [data-testid="tile"], [data-state], .tile[data-col]')];return tiles.length===5?tiles:[];});if(groups.some(g=>g.length===5))return completeRows(groups);}
+      const tiles=[...root.querySelectorAll('[data-testid="tile"]')];
+      if(tiles.length>=30){const groups=[];for(let i=0;i<30;i+=5)groups.push(tiles.slice(i,i+5));return completeRows(groups);}
     }
     return null;
   }
-  function refresh(){
-    if(!answers.length||!guesses.length)return;
-    const rows=readBoard(), key=JSON.stringify(rows); if(key===last)return;last=key;const run=++generation;
-    best.textContent='—';alternatives.textContent='';
-    if(!rows){status.textContent='Waiting for the Wordle board. Open the game to begin.';return;}
-    if(!rows.length){status.textContent='Watching the board. Submit a guess to see a recommendation.';return;}
-    status.textContent='Calculating locally…';
-    setTimeout(()=>{if(run!==generation)return;try{const result=WordleSolver.solve(answers,guesses,rows);if(!result.ranked.length){status.textContent='No matching words found. Check the board or use manual input.';return;}best.textContent=result.ranked[0].word.toUpperCase();status.textContent=result.candidates.length+' possible '+(result.fallback?'dictionary words':'common answers')+'.'+(result.broadCount>result.candidates.length?' '+(result.broadCount-result.candidates.length)+' additional dictionary matches.':'');alternatives.textContent=result.ranked.length>1?'Also try: '+result.ranked.slice(1).map(x=>x.word.toUpperCase()).join(' · '):'';}catch(e){status.textContent='Unable to calculate a guess.';}},25);
+  function calculate(rows){const run=++generation;best.textContent='—';alternatives.textContent='';if(!answers.length||!guesses.length||!allowedGuesses.length){status.textContent='Loading local dictionary…';return;}status.textContent='Calculating locally…';setTimeout(()=>{if(disposed||run!==generation)return;try{const result=WordleSolver.solve(answers,guesses,rows,{singularOnly:q('.singular').checked,allowedGuesses});if(!result.ranked.length){status.textContent=result.excludedOnly?'The only matching word is not in the allowed guess list or was excluded by singular-only mode.':'No matching words found. Check the letters and colors.';return;}best.textContent=result.ranked[0].word.toUpperCase();status.textContent=result.candidates.length+' possible '+(result.fallback?'dictionary words':'common answers')+'.'+(result.broadCount>result.candidates.length?' '+(result.broadCount-result.candidates.length)+' additional dictionary matches.':'');alternatives.textContent=result.ranked.length>1?'Also try: '+result.ranked.slice(1).map(x=>x.word.toUpperCase()).join(' · '):'';}catch(e){status.textContent='Unable to calculate a guess.';}},25);}
+  q('.solve').onclick=()=>{const rows=[];for(let i=0;i<30;i+=5){const tiles=manual.slice(i,i+5),word=tiles.map(t=>t.input.value.toLowerCase()).join('');if(word.length&&word.length!==5){status.textContent='Complete or clear row '+(i/5+1)+'.';return;}if(word.length)rows.push({word,pattern:tiles.map(t=>t.tile.dataset.state).join('')});}calculate(rows);};
+  function refresh(){if(mode!=='auto'||!answers.length||!guesses.length||!allowedGuesses.length||disposed)return;const rows=readBoard(),key=JSON.stringify(rows);if(key===last)return;last=key;[...readGrid.children].forEach((tile,i)=>{const row=rows?.[Math.floor(i/5)];tile.textContent=row?row.word[i].toUpperCase():'';tile.dataset.empty=String(!row);tile.dataset.state=row?row.pattern[i]:'0';});if(!rows){generation++;best.textContent='—';status.textContent='Waiting for the Wordle board. Open the game to begin.';return;}if(!rows.length){generation++;best.textContent='—';status.textContent='Watching the board. Submit a guess to see a recommendation.';return;}calculate(rows);}
+  q('.singular').addEventListener('change',()=>{chrome.storage.local.set({singularOnly:q('.singular').checked});if(mode==='auto'){last='';refresh();}else if(best.textContent!=='—')q('.solve').click();});
+  chrome.storage.local.get('singularOnly').then(saved=>{q('.singular').checked=!!saved.singularOnly;if(mode==='auto'&&saved.singularOnly){last='';refresh();}}).catch(()=>{});
+  setMode(mode);
+  function wordleTodayLists(){
+    if(!wordleToday)return null;
+    for(const script of document.querySelectorAll('script:not([src])')){
+      const text=script.textContent||'';
+      if(!text.includes('window.WT_ANSWERS')||!text.includes('window.WT_VALID'))continue;
+      try{const a=text.match(/window\.WT_ANSWERS\s*=\s*(\[[\s\S]*?\])\s*;/),v=text.match(/window\.WT_VALID\s*=\s*(\[[\s\S]*?\])\s*;/);if(!a||!v)continue;const answerList=JSON.parse(a[1]).filter(w=>typeof w==='string'&&/^[a-z]{5}$/.test(w));const validList=JSON.parse(v[1]).filter(w=>typeof w==='string'&&/^[a-z]{5}$/.test(w));if(answerList.length&&validList.length)return {answerList,validList:[...new Set([...validList,...answerList])]};}catch(error){/* Fall back to the bundled dictionaries. */}
+    }
+    return null;
   }
-  Promise.all(['answers.txt','words.txt'].map(async name=>{const response=await fetch(chrome.runtime.getURL(name));if(!response.ok)throw Error('Dictionary unavailable');return (await response.text()).split(/\s+/).filter(w=>/^[a-z]{5}$/.test(w));})).then(lists=>{[answers,guesses]=lists;refresh();}).catch(()=>{status.textContent='Could not load the local dictionary. Reload the extension.';});
-  let timer;const observer=new MutationObserver(()=>{clearTimeout(timer);timer=setTimeout(refresh,300);});observer.observe(document.documentElement,{subtree:true,childList:true,attributes:true,characterData:true});
-  setInterval(refresh,2000);
+  Promise.all(['answers.txt','words.txt','accepted-guesses.txt'].map(async name=>{const response=await fetch(chrome.runtime.getURL(name));if(!response.ok)throw Error('Dictionary unavailable');return(await response.text()).split(/\s+/).filter(w=>/^[a-z]{5}$/.test(w));})).then(lists=>{[answers,guesses,allowedGuesses]=lists;const site=wordleTodayLists();if(site){answers=site.answerList;guesses=site.validList;allowedGuesses=site.validList;}if(mode==='auto')refresh();}).catch(()=>{status.textContent='Could not load the local dictionary. Reload the extension.';});
+  observer.observe(document.documentElement,{subtree:true,childList:true,attributes:true,characterData:true});
 })();

@@ -1,7 +1,7 @@
 {
     "manifest_version":  3,
     "name":  "Wordle Solver",
-    "version":  "1.1.1",
+    "version":  "1.4.0",
     "description":  "Solve Wordle locally with automatic or manual clues.",
     "permissions":  [
                         "activeTab",
@@ -9,15 +9,19 @@
                         "storage"
                     ],
     "host_permissions":  [
-                             "https://www.nytimes.com/games/wordle*"
+                             "https://www.nytimes.com/games/wordle*",
+                             "https://wordle.today/unlimited*",
+                             "https://*.wordle.today/unlimited*"
                          ],
     "action":  {
-                   "default_popup":  "popup.html"
+                   "default_popup":  "launch.html"
                },
     "content_scripts":  [
                             {
                                 "matches":  [
-                                                "https://www.nytimes.com/games/wordle*"
+                                                "https://www.nytimes.com/games/wordle*",
+                                                "https://wordle.today/unlimited*",
+                                                "https://*.wordle.today/unlimited*"
                                             ],
                                 "js":  [
                                            "solver.js",
@@ -34,10 +38,11 @@
                                                            "popup.js",
                                                            "solver.js",
                                                            "words.txt",
-                                                           "answers.txt"
+                                                           "answers.txt",
+                                                           "accepted-guesses.txt"
                                                        ],
                                          "matches":  [
-                                                         "https://www.nytimes.com/*"
+                                                         "\u003call_urls\u003e"
                                                      ]
                                      }
                                  ]
