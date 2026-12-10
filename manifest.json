@@ -1,0 +1,1 @@
+{"manifest_version":3,"name":"Wordle Solver","version":"1.0.0","description":"Solve Wordle locally with automatic or manual clues.","permissions":["activeTab","scripting","storage"],"host_permissions":["https://www.nytimes.com/games/wordle/*"],"action":{"default_popup":"popup.html"}}
